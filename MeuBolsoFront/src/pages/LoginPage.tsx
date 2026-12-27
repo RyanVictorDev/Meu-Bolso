@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import Input from '../components/ui/Input'
 import Button from '../components/ui/Button'
@@ -100,7 +101,9 @@ export default function LoginPage() {
     }
   }, [isAuthenticated, loading, navigate, nextPath])
 
-  const submit = async () => {
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (pending) return
     setError(null)
     const validationErrors = validateAuth(mode, name, email, password, t)
     setFieldErrors(validationErrors)
@@ -192,7 +195,7 @@ export default function LoginPage() {
               setFieldErrors({})
             }}
           >
-            Login
+            Entrar
           </button>
           <button
             type="button"
@@ -205,100 +208,111 @@ export default function LoginPage() {
               setFieldErrors({})
             }}
           >
-            Cadastro
+            Criar conta
           </button>
         </div>
 
-        <div className="authForm">
-          {mode === 'register' ? (
+        <form noValidate onSubmit={(e) => void submit(e)}>
+          <div className="authForm">
+            {mode === 'register' ? (
+              <div className="field">
+                <label className="label" htmlFor="auth-name">
+                  Nome
+                </label>
+                <Input
+                  id="auth-name"
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value)
+                    setFieldErrors((current) => ({ ...current, name: undefined }))
+                  }}
+                  placeholder="Seu nome completo"
+                  autoComplete="name"
+                  required
+                  minLength={REGISTER_RULES.name.min}
+                  maxLength={REGISTER_RULES.name.max}
+                  aria-invalid={Boolean(fieldErrors.name)}
+                  aria-describedby={fieldErrors.name ? 'auth-name-error' : undefined}
+                />
+                {fieldErrors.name ? (
+                  <div id="auth-name-error" className="fieldError">
+                    {fieldErrors.name}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
             <div className="field">
-              <div className="label">Nome</div>
+              <label className="label" htmlFor="auth-email">
+                E-mail
+              </label>
               <Input
-                value={name}
+                id="auth-email"
+                type="email"
+                value={email}
                 onChange={(e) => {
-                  setName(e.target.value)
-                  setFieldErrors((current) => ({ ...current, name: undefined }))
+                  setEmail(e.target.value)
+                  setFieldErrors((current) => ({ ...current, email: undefined }))
                 }}
-                placeholder="Seu nome completo"
-                autoComplete="name"
+                placeholder="voce@empresa.com"
+                autoComplete="email"
                 required
-                minLength={REGISTER_RULES.name.min}
-                maxLength={REGISTER_RULES.name.max}
-                aria-invalid={Boolean(fieldErrors.name)}
-                aria-describedby={fieldErrors.name ? 'auth-name-error' : undefined}
+                maxLength={REGISTER_RULES.email.max}
+                aria-invalid={Boolean(fieldErrors.email)}
+                aria-describedby={fieldErrors.email ? 'auth-email-error' : undefined}
               />
-              {fieldErrors.name ? (
-                <div id="auth-name-error" className="fieldError">
-                  {fieldErrors.name}
+              {fieldErrors.email ? (
+                <div id="auth-email-error" className="fieldError">
+                  {fieldErrors.email}
                 </div>
               ) : null}
             </div>
+
+            <div className="field">
+              <label className="label" htmlFor="auth-password">
+                Senha
+              </label>
+              <Input
+                id="auth-password"
+                type="password"
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value)
+                  setFieldErrors((current) => ({ ...current, password: undefined }))
+                }}
+                placeholder="Sua senha"
+                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                required
+                minLength={mode === 'register' ? REGISTER_RULES.password.min : undefined}
+                maxLength={mode === 'register' ? REGISTER_RULES.password.max : undefined}
+                aria-invalid={Boolean(fieldErrors.password)}
+                aria-describedby={
+                  fieldErrors.password ? 'auth-password-error' : mode === 'register' ? 'auth-password-hint' : undefined
+                }
+              />
+              {mode === 'register' ? (
+                <div id="auth-password-hint" className="fieldHint">
+                  Use entre 8 e 80 caracteres.
+                </div>
+              ) : null}
+              {fieldErrors.password ? (
+                <div id="auth-password-error" className="fieldError">
+                  {fieldErrors.password}
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          {error ? (
+            <div className="authNotification authNotificationError" role="alert" aria-live="assertive">
+              {error}
+            </div>
           ) : null}
 
-          <div className="field">
-            <div className="label">E-mail</div>
-            <Input
-              type="email"
-              value={email}
-              onChange={(e) => {
-                setEmail(e.target.value)
-                setFieldErrors((current) => ({ ...current, email: undefined }))
-              }}
-              placeholder="voce@empresa.com"
-              autoComplete="email"
-              required
-              maxLength={REGISTER_RULES.email.max}
-              aria-invalid={Boolean(fieldErrors.email)}
-              aria-describedby={fieldErrors.email ? 'auth-email-error' : undefined}
-            />
-            {fieldErrors.email ? (
-              <div id="auth-email-error" className="fieldError">
-                {fieldErrors.email}
-              </div>
-            ) : null}
-          </div>
-
-          <div className="field">
-            <div className="label">Senha</div>
-            <Input
-              type="password"
-              value={password}
-              onChange={(e) => {
-                setPassword(e.target.value)
-                setFieldErrors((current) => ({ ...current, password: undefined }))
-              }}
-              placeholder="********"
-              autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-              required
-              minLength={mode === 'register' ? REGISTER_RULES.password.min : undefined}
-              maxLength={mode === 'register' ? REGISTER_RULES.password.max : undefined}
-              aria-invalid={Boolean(fieldErrors.password)}
-              aria-describedby={
-                fieldErrors.password ? 'auth-password-error' : mode === 'register' ? 'auth-password-hint' : undefined
-              }
-            />
-            {mode === 'register' ? (
-              <div id="auth-password-hint" className="fieldHint">
-                Use entre 8 e 80 caracteres.
-              </div>
-            ) : null}
-            {fieldErrors.password ? (
-              <div id="auth-password-error" className="fieldError">
-                {fieldErrors.password}
-              </div>
-            ) : null}
-          </div>
-        </div>
-
-        {error ? (
-          <div className="authNotification authNotificationError" role="alert" aria-live="assertive">
-            {error}
-          </div>
-        ) : null}
-
-        <Button className="authSubmit" disabled={pending} onClick={() => void submit()}>
-          {pending ? 'Aguarde...' : mode === 'login' ? 'Entrar' : 'Criar conta e entrar'}
-        </Button>
+          <Button type="submit" className="authSubmit" disabled={pending}>
+            {pending ? 'Aguarde...' : mode === 'login' ? 'Entrar' : 'Criar conta e entrar'}
+          </Button>
+        </form>
       </div>
     </div>
   )

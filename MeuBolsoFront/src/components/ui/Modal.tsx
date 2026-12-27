@@ -52,9 +52,12 @@ export default function Modal({
     const previousActiveElement = document.activeElement instanceof HTMLElement ? document.activeElement : null
     document.body.style.overflow = 'hidden'
     window.setTimeout(() => {
-      modalRef.current
-        ?.querySelector<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
-        ?.focus()
+      const modal = modalRef.current
+      const target =
+        modal?.querySelector<HTMLElement>('[data-autofocus]') ??
+        modal?.querySelector<HTMLElement>('.modalBody input:not([type=radio]):not(:disabled)') ??
+        modal?.querySelector<HTMLElement>('button')
+      target?.focus()
     }, 0)
     return () => {
       document.body.style.overflow = prev

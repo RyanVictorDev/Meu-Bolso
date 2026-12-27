@@ -11,6 +11,7 @@ import ObjetivosPage from './pages/ObjetivosPage'
 import GraficosPage from './pages/GraficosPage'
 import LoginPage from './pages/LoginPage'
 import './styles/app.css'
+import './styles/visual.css'
 
 export default function App() {
   return (

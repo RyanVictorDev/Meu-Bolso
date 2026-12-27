@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   formatBRLFromCents,
   formatBRDate,
@@ -6,7 +8,10 @@ import {
   formatCurrencyInputFromCents,
   isValidISODate,
   MAX_AMOUNT_CENTS,
+  countLabel,
+  friendlyDay,
   parseAmountToCents,
+  todayISO,
 } from '../domain/finance'
 import type { Transaction, TransactionType } from '../domain/finance'
 import { useFinance } from '../services/useFinance'
@@ -15,10 +20,12 @@ import Button from '../components/ui/Button'
 import ActionIconButton from '../components/ui/ActionIconButton'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 import DateInput from '../components/ui/DateInput'
+import PillTabs from '../components/ui/PillTabs'
+import TransactionLine from '../components/TransactionLine'
 import EmptyState from '../components/ui/EmptyState'
 import Input from '../components/ui/Input'
 import Modal from '../components/ui/Modal'
-import Select from '../components/ui/Select'
+import CategoryIcon from '../components/icons/CategoryIcon'
 import Snackbar from '../components/ui/Snackbar'
 import PageLoader from '../components/PageLoader'
 import type { SnackbarTone } from '../components/ui/Snackbar'
@@ -28,13 +35,11 @@ import { localizeThrownErrorMessage, translate } from '../i18n/messages'
 
 const TRANSACTION_DESCRIPTION_MAX_LENGTH = 240
 const PAGE_SIZE = 20
-const SEARCH_DEBOUNCE_MS = 1000
-
-function todayISO() {
-  const d = new Date()
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
+const SEARCH_DEBOUNCE_MS = 350
+const TYPES = [
+  { value: 'DESPESA', label: 'Despesa' },
+  { value: 'RECEITA', label: 'Receita' },
+] as const
 
 export default function TransacoesPage() {
   const currentMonth = useMemo(() => {
@@ -46,7 +51,10 @@ export default function TransacoesPage() {
   const { loading, data, listTransactions, addTransaction, updateTransaction, deleteTransaction } = useFinance()
   const { activeEnvironmentId, canEdit } = useEnvironment()
   const { t } = useLocale()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [open, setOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const requestRef = useRef(0)
   const [detailsId, setDetailsId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [deleteCandidateId, setDeleteCandidateId] = useState<string | null>(null)
@@ -82,6 +90,7 @@ export default function TransacoesPage() {
 
   const loadTransactions = async (nextPage = page, options?: { ignoreGlobalLoading?: boolean }) => {
     if ((!options?.ignoreGlobalLoading && loading) || !data || periodError) return
+    const request = ++requestRef.current
     setTransactionsLoading(true)
     setTransactionsError(null)
     try {
@@ -92,18 +101,21 @@ export default function TransacoesPage() {
         page: nextPage,
         size: PAGE_SIZE,
       })
+      // Uma busca mais nova já saiu: descarta esta resposta.
+      if (request !== requestRef.current) return
       setTransactions(result.content)
       setTotalElements(result.totalElements)
       setTotalPages(result.totalPages)
       setPage(result.page)
     } catch (e) {
+      if (request !== requestRef.current) return
       const loc = getStoredLocale()
       setTransactionsError(e instanceof Error ? localizeThrownErrorMessage(e.message, loc) : translate('ERR_TX_LIST_LOAD', loc))
       setTransactions([])
       setTotalElements(0)
       setTotalPages(0)
     } finally {
-      setTransactionsLoading(false)
+      if (request === requestRef.current) setTransactionsLoading(false)
     }
   }
 
@@ -123,13 +135,6 @@ export default function TransacoesPage() {
 
     return () => window.clearTimeout(timeoutId)
   }, [search])
-
-  useEffect(() => {
-    if (!open) return
-    if (categoryId) return
-    if (categoriesForType.length === 0) return
-    setCategoryId(categoriesForType[0].id)
-  }, [open, categoryId, categoriesForType])
 
   const periodError = useMemo(
     () => (dateFrom && dateTo && dateFrom > dateTo ? t('ERR_DATE_FROM_AFTER_TO') : null),
@@ -167,7 +172,18 @@ export default function TransacoesPage() {
     setOpen(true)
   }
 
-  const openForEdit = (tx: NonNullable<typeof data>['transactions'][number]) => {
+  const wantsNew = searchParams.get('nova') === '1'
+  useEffect(() => {
+    if (!wantsNew || loading || !data) return
+    const id = window.setTimeout(() => {
+      setSearchParams({}, { replace: true })
+      if (canEdit) openForCreate()
+    }, 0)
+    return () => window.clearTimeout(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantsNew, loading, data, canEdit])
+
+  const openForEdit = (tx: Transaction) => {
     setEditingId(tx.id)
     setType(tx.type)
     setCategoryId(tx.categoryId)
@@ -179,8 +195,11 @@ export default function TransacoesPage() {
     setOpen(true)
   }
 
-  const submit = async () => {
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (saving) return
     setError(null)
+    setSaving(true)
     try {
       const cents = parseAmountToCents(amount)
       if (!cents) throw new Error(t('ERR_AMOUNT_INVALID'))
@@ -218,7 +237,8 @@ export default function TransacoesPage() {
       const loc = getStoredLocale()
       const message = e instanceof Error ? localizeThrownErrorMessage(e.message, loc) : translate('ERR_SAVE_TX', loc)
       setError(message)
-      showSnackbar('error', message)
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -246,7 +266,7 @@ export default function TransacoesPage() {
   if (loading || !data) {
     return (
       <>
-        <h1 className="pageTitle">Gerencie suas receitas e despesas</h1>
+        <h1 className="pageTitle">Transações</h1>
         <div className="card">
           <PageLoader />
         </div>
@@ -254,57 +274,51 @@ export default function TransacoesPage() {
     )
   }
 
+  const dayGroups: Array<{ day: string; items: Transaction[] }> = []
+  for (const tx of transactions) {
+    const last = dayGroups[dayGroups.length - 1]
+    if (last?.day === tx.occurredOn) last.items.push(tx)
+    else dayGroups.push({ day: tx.occurredOn, items: [tx] })
+  }
+  const filtering = Boolean(debouncedSearch.trim())
+
   return (
     <>
-      <h1 className="pageTitle">Gerencie suas receitas e despesas</h1>
-      <div className="pageSubtitle">Período: {periodLabel}</div>
-
-      <div className="toolbar">
-        <Button
-          variant="primary"
-          onClick={() => {
-            openForCreate()
-          }}
-          disabled={!canEdit}
-        >
-          Nova Transação
+      <div className="pageHeaderRow pageHeaderInline">
+        <div>
+          <h1 className="pageTitle">Transações</h1>
+          <div className="pageSubtitle">
+            {periodLabel} · {countLabel(totalElements, 'transação', 'transações')}
+          </div>
+        </div>
+        <Button className="hideOnPhone" onClick={openForCreate} disabled={!canEdit}>
+          Nova transação
         </Button>
       </div>
 
-      <div className="dateFilterCard">
-        <div className="dateFilterHeader">
-          <div>
-            <div className="dateFilterTitle">Filtrar transações</div>
-            <div className="dateFilterSubtitle">{totalElements} transação{totalElements === 1 ? '' : 'ões'} no período</div>
-          </div>
-          <div className="dateFilterActions">
-            <button type="button" className="smallBtn" onClick={resetToCurrentMonth}>
-              Mês atual
-            </button>
-            <button type="button" className="smallBtn" onClick={clearPeriod}>
-              Limpar
-            </button>
-          </div>
+      <div className="filters">
+        <Input
+          type="search"
+          className="filtersSearch"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Buscar descrição, categoria ou valor"
+          aria-label="Buscar transações"
+        />
+        <div className="filtersDate">
+          <DateInput value={dateFrom} onChange={setDateFrom} max={dateTo || undefined} />
         </div>
-        <div className="dateFilterFields">
-          <div className="field dateFilterSearch">
-            <div className="label">Buscar</div>
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Descrição, categoria, usuário ou valor"
-            />
-          </div>
-          <div className="field dateFilterDate">
-            <div className="label">De</div>
-            <DateInput value={dateFrom} onChange={setDateFrom} max={dateTo || undefined} />
-          </div>
-          <div className="field dateFilterDate">
-            <div className="label">Até</div>
-            <DateInput value={dateTo} onChange={setDateTo} min={dateFrom || undefined} />
-          </div>
+        <div className="filtersDate">
+          <DateInput value={dateTo} onChange={setDateTo} min={dateFrom || undefined} />
         </div>
-        {periodError ? <div className="fieldError">{periodError}</div> : null}
+        <div className="filtersQuick">
+          <button type="button" className="smallBtn" onClick={resetToCurrentMonth}>
+            Mês atual
+          </button>
+          <button type="button" className="smallBtn" onClick={clearPeriod}>
+            Tudo
+          </button>
+        </div>
       </div>
 
       {periodError ? (
@@ -316,165 +330,172 @@ export default function TransacoesPage() {
             Tentar novamente
           </button>
         </div>
-      ) : transactionsLoading ? (
+      ) : transactionsLoading && transactions.length === 0 ? (
         <div className="card">
           <PageLoader />
         </div>
       ) : transactions.length === 0 ? (
-        <EmptyState>Nenhuma transação registrada. Clique em &quot;Nova Transação&quot; para começar.</EmptyState>
+        <EmptyState>
+          {filtering ? 'Nada encontrado com essa busca neste período.' : 'Nenhuma transação neste período.'}
+        </EmptyState>
       ) : (
         <>
-          <div className="list">
-            {transactions.map((tx) => {
-              const cat = data.categories.find((c) => c.id === tx.categoryId)
-              const categoryName = cat?.name ?? 'Categoria'
-              const labelPrefix = cat?.emoji ? `${cat.emoji} ` : ''
-              return (
-                <div className="row rowClickable" key={tx.id} onClick={() => setDetailsId(tx.id)} role="button" tabIndex={0}>
-                  <div className="rowLabel">
-                    <div className="rowName">
-                      {tx.type === 'DESPESA' ? 'Despesa: ' : 'Receita: '}
-                      {labelPrefix}
-                      {categoryName}
-                    </div>
-                    <div className="rowHint">{tx.description ? tx.description : `Em ${formatBRDate(tx.occurredOn)}`}</div>
-                  </div>
-                  <div className="rowActions" onClick={(e) => e.stopPropagation()}>
-                    <div className={tx.type === 'DESPESA' ? 'txAmountOut' : 'txAmountIn'}>
-                      {tx.type === 'DESPESA' ? '-' : '+'}
-                      {formatBRLFromCents(tx.amountCents)}
-                    </div>
-                    {canEdit ? (
-                      <>
-                        <ActionIconButton action="edit" onClick={() => openForEdit(tx)} aria-label="Editar transação" />
-                        <ActionIconButton
-                          action="delete"
-                          onClick={() => {
-                            setDeleteError(null)
-                            setDeleteCandidateId(tx.id)
-                          }}
-                          aria-label="Excluir transação"
-                        />
-                      </>
-                    ) : null}
-                  </div>
-                </div>
-              )
-            })}
+          <div className="card dayGroups" aria-busy={transactionsLoading}>
+            {dayGroups.map(({ day, items }) => (
+              <section key={day}>
+                <h2 className="dayTitle">{friendlyDay(day)}</h2>
+                <ul className="lines">
+                  {items.map((tx) => (
+                    <TransactionLine
+                      key={tx.id}
+                      tx={tx}
+                      category={data.categories.find((c) => c.id === tx.categoryId)}
+                      onOpen={() => setDetailsId(tx.id)}
+                      actions={
+                        canEdit ? (
+                          <>
+                            <ActionIconButton action="edit" onClick={() => openForEdit(tx)} aria-label="Editar transação" />
+                            <ActionIconButton
+                              action="delete"
+                              onClick={() => {
+                                setDeleteError(null)
+                                setDeleteCandidateId(tx.id)
+                              }}
+                              aria-label="Excluir transação"
+                            />
+                          </>
+                        ) : null
+                      }
+                    />
+                  ))}
+                </ul>
+              </section>
+            ))}
           </div>
-          <div className="toolbar" style={{ marginTop: 14 }}>
-            <div className="muted" style={{ fontSize: 14 }}>
-              Página {page + 1} de {Math.max(totalPages, 1)}
+          {totalPages > 1 ? (
+            <div className="toolbar" style={{ marginTop: 14 }}>
+              <div className="muted" style={{ fontSize: 14 }}>
+                Página {page + 1} de {Math.max(totalPages, 1)}
+              </div>
+              <div className="dateFilterActions">
+                <button
+                  type="button"
+                  className="smallBtn"
+                  disabled={page <= 0}
+                  onClick={() => setPage((current) => Math.max(0, current - 1))}
+                >
+                  Anterior
+                </button>
+                <button
+                  type="button"
+                  className="smallBtn"
+                  disabled={page + 1 >= totalPages}
+                  onClick={() => setPage((current) => current + 1)}
+                >
+                  Próxima
+                </button>
+              </div>
             </div>
-            <div className="dateFilterActions">
-              <button type="button" className="smallBtn" disabled={page <= 0} onClick={() => setPage((current) => Math.max(0, current - 1))}>
-                Anterior
-              </button>
-              <button
-                type="button"
-                className="smallBtn"
-                disabled={page + 1 >= totalPages}
-                onClick={() => setPage((current) => current + 1)}
-              >
-                Próxima
-              </button>
-            </div>
-          </div>
+          ) : null}
         </>
       )}
 
       {open ? (
         <Modal
-          title={editingId ? 'Editar Transação' : 'Nova Transação'}
+          title={editingId ? 'Editar transação' : 'Nova transação'}
           onClose={() => {
             setOpen(false)
             resetForm()
           }}
         >
-          <div className="fieldGrid">
-            <div className="field">
-              <div className="label">Tipo</div>
-              <Select
-                value={type}
-                onChange={(e) => {
-                  setType(e.target.value as TransactionType)
-                  setCategoryId('')
-                }}
-              >
-                <option value="RECEITA">Receita</option>
-                <option value="DESPESA">Despesa</option>
-              </Select>
-            </div>
-
-            <div className="field">
-              <div className="label">Categoria</div>
-              <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-                {categoriesForType.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.emoji ? `${c.emoji} ${c.name}` : c.name}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          </div>
-
-          <div style={{ height: 12 }} />
-
-          <div className="fieldGrid">
-            <div className="field">
-              <div className="label">Valor (R$)</div>
-              <Input
-                inputMode="decimal"
+          <form onSubmit={(e) => void submit(e)}>
+            <PillTabs
+              items={TYPES}
+              value={type}
+              onChange={(next) => {
+                if (next === type) return
+                setType(next)
+                setCategoryId('')
+              }}
+            />
+            <label className="amountField">
+              <span className="srOnly">Valor em reais</span>
+              <span aria-hidden="true">R$</span>
+              <input
+                data-autofocus
+                inputMode="numeric"
                 placeholder="0,00"
                 value={amount}
                 onChange={(e) => setAmount(formatCurrencyInput(e.target.value))}
-                required
               />
+            </label>
+
+            <fieldset className="chips">
+              <legend className="label">Categoria</legend>
+              {categoriesForType.map((c) => (
+                <label key={c.id} className="chip">
+                  <input
+                    type="radio"
+                    name="category"
+                    value={c.id}
+                    checked={c.id === categoryId}
+                    onChange={() => setCategoryId(c.id)}
+                  />
+                  <CategoryIcon name={c.name} emoji={c.emoji} />
+                  {c.name}
+                </label>
+              ))}
+            </fieldset>
+
+            <div className="fieldGrid">
+              <div className="field">
+                <div className="label">Data</div>
+                <DateInput value={occurredOn} onChange={setOccurredOn} required />
+              </div>
+              <label className="field">
+                <span className="label">Descrição (opcional)</span>
+                <Input
+                  placeholder="Ex.: aluguel, mercado"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  maxLength={TRANSACTION_DESCRIPTION_MAX_LENGTH}
+                />
+              </label>
             </div>
-            <div className="field">
-              <div className="label">Data</div>
-              <DateInput value={occurredOn} onChange={setOccurredOn} required />
+
+            {error ? (
+              <div className="emptyState environmentError" role="alert">
+                {error}
+              </div>
+            ) : null}
+
+            <div className="formFooter">
+              <button
+                type="button"
+                className="smallBtn"
+                onClick={() => {
+                  setOpen(false)
+                  resetForm()
+                }}
+              >
+                Cancelar
+              </button>
+              <button type="submit" className="btn" disabled={saving}>
+                {saving
+                  ? 'Salvando…'
+                  : editingId
+                    ? 'Salvar alterações'
+                    : type === 'DESPESA'
+                      ? 'Lançar despesa'
+                      : 'Lançar receita'}
+              </button>
             </div>
-          </div>
-
-          <div style={{ height: 12 }} />
-
-          <div className="field">
-            <div className="label">Descrição (opcional)</div>
-            <Input
-              placeholder="Ex: aluguel, salário..."
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              maxLength={TRANSACTION_DESCRIPTION_MAX_LENGTH}
-            />
-          </div>
-
-          {error ? (
-            <div style={{ marginTop: 12 }} className="emptyState">
-              {error}
-            </div>
-          ) : null}
-
-          <div style={{ marginTop: 14, display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-            <button
-              type="button"
-              className="smallBtn"
-              onClick={() => {
-                setOpen(false)
-                resetForm()
-              }}
-            >
-              Cancelar
-            </button>
-            <button type="button" className="btn" onClick={() => void submit()}>
-              Salvar
-            </button>
-          </div>
+          </form>
         </Modal>
       ) : null}
 
       {detailsId && data ? (
-        <Modal title="Detalhes da Transação" onClose={() => setDetailsId(null)}>
+        <Modal title="Detalhes da transação" onClose={() => setDetailsId(null)}>
           {(() => {
             const tx = transactions.find((item) => item.id === detailsId)
             if (!tx) return <EmptyState>Transação não encontrada.</EmptyState>
@@ -550,4 +571,3 @@ export default function TransacoesPage() {
     </>
   )
 }
-

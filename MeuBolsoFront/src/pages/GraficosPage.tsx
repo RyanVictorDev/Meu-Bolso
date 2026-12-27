@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import DespesasPorCategoriaDonutChart from '../components/charts/DespesasPorCategoriaDonutChart'
-import ReceitasDespesasChart from '../components/charts/ReceitasDespesasChart'
+import MonthlyTrendChart from '../components/charts/MonthlyTrendChart'
+import type { MonthTotals } from '../components/charts/MonthlyTrendChart'
+import CategoryIcon from '../components/icons/CategoryIcon'
 import PageLoader from '../components/PageLoader'
 import DateInput from '../components/ui/DateInput'
 import PillTabs from '../components/ui/PillTabs'
-import { formatBRDate, formatBRLFromCents } from '../domain/finance'
+import { countLabel, currentYearMonth, formatBRDate, formatBRLFromCents, shiftMonth, todayISO } from '../domain/finance'
 import { useFinance } from '../services/useFinance'
 import { useLocale } from '../i18n/useLocale'
 import { getStoredLocale } from '../i18n/localeStorage'
@@ -16,15 +17,8 @@ const TABS = [
   { value: 'metas', label: 'Metas' },
 ] as const
 
-function todayISO() {
-  const d = new Date()
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
-
 function currentMonthStartISO() {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`
+  return `${currentYearMonth()}-01`
 }
 
 export default function GraficosPage() {
@@ -39,6 +33,7 @@ export default function GraficosPage() {
     count: 0,
     expensesByCategory: [] as Array<{ categoryName: string; amountCents: number }>,
   })
+  const [trend, setTrend] = useState<MonthTotals[]>([])
   const [summaryLoading, setSummaryLoading] = useState(false)
   const [summaryError, setSummaryError] = useState<string | null>(null)
 
@@ -49,33 +44,53 @@ export default function GraficosPage() {
 
   useEffect(() => {
     if (loading || !data || periodError) return
+    let active = true
     const loadSummary = async () => {
       setSummaryLoading(true)
       setSummaryError(null)
       try {
-        setSummary(await getTransactionSummary({ dateFrom: dateFrom || undefined, dateTo: dateTo || undefined }))
+        const next = await getTransactionSummary({ dateFrom: dateFrom || undefined, dateTo: dateTo || undefined })
+        if (active) setSummary(next)
       } catch (e) {
+        if (!active) return
         const loc = getStoredLocale()
         setSummaryError(e instanceof Error ? localizeThrownErrorMessage(e.message, loc) : translate('ERR_SUMMARY_LOAD', loc))
       } finally {
-        setSummaryLoading(false)
+        if (active) setSummaryLoading(false)
       }
     }
     void loadSummary()
+    return () => {
+      active = false
+    }
   }, [data, dateFrom, dateTo, getTransactionSummary, loading, periodError])
+
+  useEffect(() => {
+    if (loading || !data) return
+    let active = true
+    const months = Array.from({ length: 6 }, (_, i) => shiftMonth(currentYearMonth(), i - 5))
+    Promise.all(months.map((month) => getTransactionSummary({ month })))
+      .then((items) => {
+        if (active)
+          setTrend(
+            items.map((item, i) => ({ month: months[i], receitasCents: item.receitasCents, despesasCents: item.despesasCents })),
+          )
+      })
+      .catch(() => {
+        if (active) setTrend([])
+      })
+    return () => {
+      active = false
+    }
+  }, [data, getTransactionSummary, loading])
 
   const totals = {
     receitas: summary.receitasCents,
     despesas: summary.despesasCents,
   }
 
-  const expensesByCategory = useMemo(() => {
-    return summary.expensesByCategory.map((item, idx) => ({
-      label: item.categoryName,
-      valueCents: item.amountCents,
-      color: idx % 2 === 0 ? '#f59e0b' : '#fbbf24',
-    }))
-  }, [summary.expensesByCategory])
+  const topExpense = Math.max(1, ...summary.expensesByCategory.map((item) => item.amountCents))
+  const activeGoals = data?.goals.filter((goal) => !goal.archived) ?? []
 
   const periodLabel = useMemo(() => {
     if (dateFrom && dateTo) return `${formatBRDate(dateFrom)} até ${formatBRDate(dateTo)}`
@@ -108,39 +123,26 @@ export default function GraficosPage() {
   return (
     <>
       <h1 className="pageTitle">Gráficos</h1>
-      <div className="pageSubtitle">Análises separadas para despesas, receitas e metas. Período: {periodLabel}</div>
-      <div className="toolbar">
-        <PillTabs items={TABS} value={tab} onChange={setTab} />
+      <div className="pageSubtitle">
+        {periodLabel} · {countLabel(summary.count, 'transação', 'transações')}
       </div>
 
-      <div className="dateFilterCard">
-        <div className="dateFilterHeader">
-          <div>
-            <div className="dateFilterTitle">Filtrar gráficos por data</div>
-            <div className="dateFilterSubtitle">
-              {summary.count} transação{summary.count === 1 ? '' : 'ões'} no período
-            </div>
-          </div>
-          <div className="dateFilterActions">
-            <button type="button" className="smallBtn" onClick={resetToCurrentMonth}>
-              Mês atual
-            </button>
-            <button type="button" className="smallBtn" onClick={clearPeriod}>
-              Limpar
-            </button>
-          </div>
+      <div className="filters">
+        <PillTabs items={TABS} value={tab} onChange={setTab} />
+        <div className="filtersDate">
+          <DateInput value={dateFrom} onChange={setDateFrom} max={dateTo || undefined} />
         </div>
-        <div className="dateFilterFields">
-          <div className="field">
-            <div className="label">De</div>
-            <DateInput value={dateFrom} onChange={setDateFrom} max={dateTo || undefined} />
-          </div>
-          <div className="field">
-            <div className="label">Até</div>
-            <DateInput value={dateTo} onChange={setDateTo} min={dateFrom || undefined} />
-          </div>
+        <div className="filtersDate">
+          <DateInput value={dateTo} onChange={setDateTo} min={dateFrom || undefined} />
         </div>
-        {periodError ? <div className="fieldError">{periodError}</div> : null}
+        <div className="filtersQuick">
+          <button type="button" className="smallBtn" onClick={resetToCurrentMonth}>
+            Mês atual
+          </button>
+          <button type="button" className="smallBtn" onClick={clearPeriod}>
+            Tudo
+          </button>
+        </div>
       </div>
 
       {periodError ? (
@@ -156,42 +158,67 @@ export default function GraficosPage() {
           <PageLoader />
         </div>
       ) : tab === 'resumo' ? (
-        <div className="grid2">
-          <div className="card">
-            <div className="sectionTitle">Receitas vs Despesas</div>
-            <ReceitasDespesasChart revenuesCents={totals.receitas} expensesCents={totals.despesas} />
-          </div>
-          <div className="card">
-            <div className="sectionTitle">Totais</div>
-            <div className="detailsGrid">
+        <div className="grid2 gridTrend">
+          <section className="card">
+            <h2 className="sectionTitle">Últimos 6 meses</h2>
+            {trend.length ? <MonthlyTrendChart months={trend} /> : <div className="chartEmpty">Sem histórico para mostrar</div>}
+          </section>
+          <section className="card">
+            <h2 className="sectionTitle">No período escolhido</h2>
+            <dl className="totals">
               <div>
-                <span className="detailsLabel">Receitas</span>
-                <strong className="txAmountIn">{formatBRLFromCents(totals.receitas)}</strong>
+                <dt>Entrou</dt>
+                <dd className="lineAmountIn sens">{formatBRLFromCents(totals.receitas)}</dd>
               </div>
               <div>
-                <span className="detailsLabel">Despesas</span>
-                <strong className="txAmountOut">{formatBRLFromCents(totals.despesas)}</strong>
+                <dt>Saiu</dt>
+                <dd className="sens">{formatBRLFromCents(totals.despesas)}</dd>
               </div>
-            </div>
-          </div>
+              <div>
+                <dt>Sobrou</dt>
+                <dd className="sens">{formatBRLFromCents(totals.receitas - totals.despesas)}</dd>
+              </div>
+            </dl>
+          </section>
         </div>
+      ) : tab === 'despesas' ? (
+        <section className="card">
+          <h2 className="sectionTitle">Para onde foi o dinheiro</h2>
+          {summary.expensesByCategory.length === 0 ? (
+            <div className="chartEmpty">Sem despesas neste período</div>
+          ) : (
+            <ul className="lines">
+              {summary.expensesByCategory.map((item) => (
+                <li className="budgetLine" key={item.categoryName}>
+                  <span className="lineIcon">
+                    <CategoryIcon
+                      name={item.categoryName}
+                      emoji={data.categories.find((c) => c.type === 'DESPESA' && c.name === item.categoryName)?.emoji}
+                    />
+                  </span>
+                  <span className="lineText">
+                    <span className="lineTitle">{item.categoryName}</span>
+                    <span className="lineSub">
+                      {Math.round((item.amountCents / Math.max(1, totals.despesas)) * 100)}% dos gastos
+                    </span>
+                  </span>
+                  <span className="lineAmount sens">{formatBRLFromCents(item.amountCents)}</span>
+                  <span className="meter" aria-hidden="true">
+                    <span style={{ width: `${(item.amountCents / topExpense) * 100}%` }} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       ) : null}
 
-      {!periodError && tab === 'despesas' ? (
-        <div className="card">
-          <div className="sectionTitle">Despesas por Categoria</div>
-          {expensesByCategory.length === 0 ? (
-            <div className="chartEmpty">Sem despesas para analisar</div>
-          ) : (
-            <DespesasPorCategoriaDonutChart segments={expensesByCategory} />
-          )}
-        </div>
-      ) : null}
+      {!periodError && tab === 'metas' && activeGoals.length === 0 ? <div className="emptyState">Nenhuma meta ativa.</div> : null}
 
       {!periodError && tab === 'metas' ? (
         <div className="goalsGrid">
-          {data.goals.map((goal) => {
-            const progress = Math.min(100, Math.round((goal.currentCents / goal.targetCents) * 100))
+          {activeGoals.map((goal) => {
+            const progress = Math.min(100, Math.floor((goal.currentCents / goal.targetCents) * 100))
             const periodContributedCents = goal.contributions
               .filter((contribution) => {
                 if (dateFrom && contribution.contributedOn < dateFrom) return false

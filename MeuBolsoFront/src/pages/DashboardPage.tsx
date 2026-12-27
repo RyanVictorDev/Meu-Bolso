@@ -1,276 +1,365 @@
-import { useEffect, useMemo, useState } from 'react'
-import { formatBRDate, formatBRLFromCents, monthLabelFromYYYYMM as monthLabelFromYYYYMMUtil } from '../domain/finance'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import {
+  currentYearMonth,
+  daysInMonth,
+  formatBRLFromCents,
+  friendlyDay,
+  monthLabelFromYYYYMM,
+  monthNameFromYYYYMM,
+  shiftMonth,
+} from '../domain/finance'
 import type { Transaction } from '../domain/finance'
+import { useEnvironment } from '../services/useEnvironment'
 import { useFinance } from '../services/useFinance'
-import ReceitasDespesasChart from '../components/charts/ReceitasDespesasChart'
-import DespesasPorCategoriaDonutChart from '../components/charts/DespesasPorCategoriaDonutChart'
+import { useLiquidGlass } from '../lib/liquidGlass'
+import { useHiddenValues } from '../lib/privacy'
+import BalanceCurve from '../components/BalanceCurve'
+import BigMoney from '../components/BigMoney'
+import BudgetModal from '../components/BudgetModal'
 import CategoryIcon from '../components/icons/CategoryIcon'
 import DashboardSkeleton from '../components/DashboardSkeleton'
+import TransactionLine from '../components/TransactionLine'
 import Select from '../components/ui/Select'
+import Snackbar from '../components/ui/Snackbar'
+import { getStoredLocale } from '../i18n/localeStorage'
+import { localizeThrownErrorMessage } from '../i18n/messages'
 
-function previousMonthOf(month: string) {
-  const [year, monthNumber] = month.split('-').map(Number)
-  const date = new Date(year, monthNumber - 2, 1)
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
-}
+const GLASS = { radius: 26, bezel: 22, depth: 34, dispersion: 5, blur: 5 }
 
-function StatIcon({ variant }: { variant: 'in' | 'out' | 'edit' }) {
-  if (variant === 'in') {
-    return (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M12 5V19" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-        <path d="M7 10L12 5L17 10" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    )
-  }
-  if (variant === 'out') {
-    return (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M12 5V19" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-        <path d="M7 14L12 19L17 14" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    )
-  }
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M12 20h9" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4L16.5 3.5Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-    </svg>
-  )
+type MonthView = { month: string; transactions: Transaction[]; previousExpensesCents: number }
+
+function sumOf(transactions: Transaction[], type: Transaction['type']) {
+  return transactions.reduce((acc, tx) => (tx.type === type ? acc + tx.amountCents : acc), 0)
 }
 
 export default function DashboardPage() {
   const { loading, data, getTransactionSummary, listTransactions } = useFinance()
-  const [monthSummary, setMonthSummary] = useState({ receitasCents: 0, despesasCents: 0, expensesByCategory: [] as Array<{ categoryName: string; amountCents: number }> })
-  const [previousMonthExpensesCents, setPreviousMonthExpensesCents] = useState(0)
-  const [recentTxs, setRecentTxs] = useState<Transaction[]>([])
+  const { canEdit } = useEnvironment()
+  const { hidden, toggle } = useHiddenValues()
+  const [view, setView] = useState<MonthView | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [selectedMonth, setSelectedMonth] = useState('')
+  const [budgetOpen, setBudgetOpen] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
+  const glassRef = useRef<HTMLDivElement>(null)
+
+  const thisMonth = currentYearMonth()
+  const month = selectedMonth || thisMonth
+  const isCurrent = month === thisMonth
+  const days = daysInMonth(month)
+  const throughDay = isCurrent ? new Date().getDate() : days
+
   const monthOptions = useMemo(() => {
-    const set = new Set<string>()
-    const now = new Date()
-    set.add(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`)
+    const set = new Set(Array.from({ length: 12 }, (_, i) => shiftMonth(thisMonth, -i)))
     data?.budgets.forEach((budget) => set.add(budget.month))
     return Array.from(set).sort((a, b) => b.localeCompare(a))
-  }, [data])
-  const [selectedMonth, setSelectedMonth] = useState('')
-
-  const activeMonth = selectedMonth || monthOptions[0] || `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`
+  }, [data, thisMonth])
 
   useEffect(() => {
     if (loading || !data) return
-    const loadDashboardTransactions = async () => {
-      const [summary, previousSummary, recent] = await Promise.all([
-        getTransactionSummary({ month: activeMonth }),
-        getTransactionSummary({ month: previousMonthOf(activeMonth) }),
-        listTransactions({ month: activeMonth, page: 0, size: 5 }),
-      ])
-      setMonthSummary(summary)
-      setPreviousMonthExpensesCents(previousSummary.despesasCents)
-      setRecentTxs(recent.content)
-    }
-    void loadDashboardTransactions()
-  }, [activeMonth, data, getTransactionSummary, listTransactions, loading])
-
-  const receitasCents = monthSummary.receitasCents
-  const despesasCents = monthSummary.despesasCents
-  const saldoCents = receitasCents - despesasCents
-  const expensesDeltaCents = despesasCents - previousMonthExpensesCents
-
-  const budgetsTotalCents = useMemo(() => {
-    if (!data) return 0
-    return data.budgets.filter((b) => b.month === activeMonth).reduce((acc, b) => acc + b.limitCents, 0)
-  }, [activeMonth, data])
-
-  const withinBudget = budgetsTotalCents > 0 && despesasCents <= budgetsTotalCents
-
-  const expensesByCategory = useMemo(() => {
-    return monthSummary.expensesByCategory.map((item) => ({ categoryName: item.categoryName, amountCents: item.amountCents }))
-  }, [monthSummary.expensesByCategory])
-
-  const donutSegments = useMemo(() => {
-    if (expensesByCategory.length === 0) return []
-    const baseColor = '#f59e0b' // orange
-    return expensesByCategory.map((row, idx) => ({
-      label: row.categoryName,
-      valueCents: row.amountCents,
-      color: idx % 2 === 0 ? baseColor : '#fbbf24',
-    }))
-  }, [expensesByCategory])
-
-  const goalSummary = useMemo(() => {
-    const activeGoals = data?.goals.filter((goal) => !goal.archived) ?? []
-    const targetCents = activeGoals.reduce((acc, goal) => acc + goal.targetCents, 0)
-    const currentCents = activeGoals.reduce((acc, goal) => acc + goal.currentCents, 0)
-    const averageProgress =
-      activeGoals.length === 0
-        ? 0
-        : Math.round(
-            activeGoals.reduce((acc, goal) => acc + Math.min(100, (goal.currentCents / goal.targetCents) * 100), 0) /
-              activeGoals.length,
+    let active = true
+    const load = async () => {
+      try {
+        const previous = shiftMonth(month, -1)
+        // Mês em andamento se compara com os mesmos dias do anterior, não com o mês inteiro.
+        const previousEnd = String(isCurrent ? Math.min(throughDay, daysInMonth(previous)) : daysInMonth(previous)).padStart(
+          2,
+          '0',
+        )
+        const [summary, first] = await Promise.all([
+          getTransactionSummary({ dateFrom: `${previous}-01`, dateTo: `${previous}-${previousEnd}` }),
+          listTransactions({ month, page: 0, size: 100 }),
+        ])
+        const transactions = [...first.content]
+        for (let page = 1; page < first.totalPages && active; page++) {
+          transactions.push(...(await listTransactions({ month, page, size: 100 })).content)
+        }
+        if (!active) return
+        setView({ month, transactions, previousExpensesCents: summary.despesasCents })
+        setError(null)
+      } catch (e) {
+        if (active)
+          setError(
+            e instanceof Error ? localizeThrownErrorMessage(e.message, getStoredLocale()) : 'Não foi possível carregar o mês.',
           )
-    const closestGoal = activeGoals
-      .slice()
-      .sort((a, b) => b.currentCents / b.targetCents - a.currentCents / a.targetCents)[0]
-    return { activeGoals, targetCents, currentCents, averageProgress, closestGoal }
-  }, [data])
+      }
+    }
+    void load()
+    return () => {
+      active = false
+    }
+  }, [month, isCurrent, throughDay, data, getTransactionSummary, listTransactions, loading, attempt])
 
-  if (loading || !data) {
-    return <DashboardSkeleton />
+  const ready = Boolean(!loading && data && view)
+  useLiquidGlass(glassRef, GLASS, ready)
+
+  const expenseRows = useMemo(() => {
+    if (!data || !view) return []
+    const spent = new Map<string, number>()
+    for (const tx of view.transactions) {
+      if (tx.type === 'DESPESA') spent.set(tx.categoryId, (spent.get(tx.categoryId) ?? 0) + tx.amountCents)
+    }
+    const limits = new Map(data.budgets.filter((b) => b.month === view.month).map((b) => [b.categoryId, b.limitCents]))
+    return data.categories
+      .filter((c) => c.type === 'DESPESA')
+      .map((category) => ({ category, spent: spent.get(category.id) ?? 0, limit: limits.get(category.id) ?? 0 }))
+      .filter((row) => row.spent > 0 || row.limit > 0)
+      .sort((a, b) => b.spent - a.spent)
+  }, [data, view])
+
+  if (error && !view) {
+    return (
+      <div className="emptyState" role="alert">
+        {error}{' '}
+        <button type="button" className="smallBtn" onClick={() => setAttempt((n) => n + 1)}>
+          Tentar novamente
+        </button>
+      </div>
+    )
   }
+  if (loading || !data || !view) return <DashboardSkeleton />
+
+  const income = sumOf(view.transactions, 'RECEITA')
+  const expenses = sumOf(view.transactions, 'DESPESA')
+  const balance = income - expenses
+  const budgetTotal = expenseRows.reduce((acc, row) => acc + row.limit, 0)
+  const budgetSpent = expenseRows.reduce((acc, row) => (row.limit > 0 ? acc + row.spent : acc), 0)
+  const hasBudget = budgetTotal > 0
+  const used = hasBudget ? budgetSpent / budgetTotal : income > 0 ? expenses / income : expenses > 0 ? 1 : 0
+  const mood = balance < 0 ? 'bad' : hasBudget && budgetSpent > budgetTotal ? 'tight' : 'good'
+
+  const difference = expenses - view.previousExpensesCents
+  const previousName = monthNameFromYYYYMM(shiftMonth(month, -1))
+  const comparison =
+    view.transactions.length === 0
+      ? 'Nenhuma transação neste mês ainda.'
+      : view.previousExpensesCents === 0
+        ? null
+        : difference === 0
+          ? `Mesmo gasto ${isCurrent ? 'do mesmo período' : ''} de ${previousName}.`
+          : {
+              amount: formatBRLFromCents(Math.abs(difference)),
+              text: `a ${difference > 0 ? 'mais' : 'menos'} em gastos que ${isCurrent ? 'no mesmo período de' : 'em'} ${previousName}`,
+            }
+
+  const daysLeft = days - throughDay + 1
+  const freePerDay = Math.max(0, Math.floor((hasBudget ? budgetTotal - budgetSpent : balance) / daysLeft))
+  const activeGoals = data.goals
+    .filter((goal) => !goal.archived)
+    .sort((a, b) => b.currentCents / b.targetCents - a.currentCents / a.targetCents)
 
   return (
     <>
-      <div className="pageHeaderRow">
-        <div>
-          <h1 className="pageTitle">Dashboard</h1>
-          <div className="pageSubtitle">Visão geral das suas finanças</div>
-        </div>
-
-        <div className="monthSelectWrap">
-          <Select
-            className="monthSelectControl"
-            value={activeMonth}
-            onChange={(e) => setSelectedMonth(e.target.value)}
-            aria-label="Mês de referência do dashboard"
-          >
-            {monthOptions.map((m) => (
-              <option value={m} key={m}>
-                {monthLabelFromYYYYMMUtil(m)}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
-
-      <div className="grid4">
-        <div className="card statCard">
-          <div className="statTop">
-            <div>
-              <p className="statLabel">Receitas</p>
-              <div className="statValue statValueIncome">{formatBRLFromCents(receitasCents)}</div>
-            </div>
-            <div className="statIconBadge statIconBadgeGreen" aria-hidden="true">
-              <StatIcon variant="in" />
-            </div>
+      <section className="hero" data-mood={mood} aria-label={`Resumo de ${monthLabelFromYYYYMM(month)}`}>
+        <div className="heroInner">
+          <div className="heroControls">
+            <Select
+              className="monthSelectControl heroMonth"
+              value={month}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              aria-label="Mês"
+            >
+              {monthOptions.map((option) => (
+                <option value={option} key={option}>
+                  {monthLabelFromYYYYMM(option)}
+                </option>
+              ))}
+            </Select>
+            <button
+              type="button"
+              className="roundBtn"
+              onClick={toggle}
+              aria-pressed={hidden}
+              aria-label={hidden ? 'Mostrar valores' : 'Esconder valores'}
+              title={hidden ? 'Mostrar valores' : 'Esconder valores'}
+            >
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+                <circle cx="12" cy="12" r="2.8" />
+                {hidden ? <path d="M4 4l16 16" /> : null}
+              </svg>
+            </button>
           </div>
-        </div>
 
-        <div className="card statCard">
-          <div className="statTop">
-            <div>
-              <p className="statLabel">Despesas</p>
-              <div className="statValue statValueExpense">{formatBRLFromCents(despesasCents)}</div>
-            </div>
-            <div className="statIconBadge statIconBadgeRed" aria-hidden="true">
-              <StatIcon variant="out" />
-            </div>
-          </div>
-        </div>
+          <h1 className="heroLabel">Saldo de {monthNameFromYYYYMM(month)}</h1>
+          <BigMoney amountCents={balance} />
+          <p className="heroNote">
+            {comparison === null || typeof comparison === 'string' ? (
+              comparison
+            ) : (
+              <>
+                <strong className="sens">{comparison.amount}</strong> {comparison.text}
+              </>
+            )}
+          </p>
 
-        <div className="card statCard">
-          <div className="statTop">
-            <div>
-              <p className="statLabel">Saldo</p>
-              <div className="statValue">{formatBRLFromCents(saldoCents)}</div>
-              <div className="statHint">{withinBudget ? 'Dentro do orçamento' : 'Fora do orçamento'}</div>
-            </div>
-            <div className="statIconBadge statIconBadgePurple" aria-hidden="true">
-              <StatIcon variant="edit" />
-            </div>
-          </div>
-        </div>
-
-        <div className="card statCard">
-          <div className="statTop">
-            <div>
-              <p className="statLabel">Despesas vs mês passado</p>
-              <div className={expensesDeltaCents <= 0 ? 'statValue statValueIncome' : 'statValue statValueExpense'}>
-                {expensesDeltaCents === 0 ? formatBRLFromCents(0) : `${expensesDeltaCents > 0 ? '+' : '-'}${formatBRLFromCents(Math.abs(expensesDeltaCents))}`}
-              </div>
-              <div className="statHint">Mês passado: {formatBRLFromCents(previousMonthExpensesCents)}</div>
-            </div>
-            <div className="statIconBadge statIconBadgeRed" aria-hidden="true">
-              <StatIcon variant="out" />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid3" style={{ marginTop: 14 }}>
-        <div className="card statCard">
-          <p className="statLabel">Metas ativas</p>
-          <div className="statValue">{goalSummary.activeGoals.length}</div>
-          <div className="statHint">Objetivos em andamento</div>
-        </div>
-        <div className="card statCard">
-          <p className="statLabel">Total aportado</p>
-          <div className="statValue statValueIncome">{formatBRLFromCents(goalSummary.currentCents)}</div>
-          <div className="statHint">Meta total: {formatBRLFromCents(goalSummary.targetCents)}</div>
-        </div>
-        <div className="card statCard">
-          <p className="statLabel">Progresso médio</p>
-          <div className="statValue">{goalSummary.averageProgress}%</div>
-          <div className="statHint">
-            {goalSummary.closestGoal ? `Mais próxima: ${goalSummary.closestGoal.name}` : 'Nenhuma meta cadastrada'}
-          </div>
-        </div>
-      </div>
-
-      <div className="grid2" style={{ marginTop: 14 }}>
-        <div className="card">
-          <div className="sectionTitle">Receitas vs Despesas</div>
-          {receitasCents === 0 && despesasCents === 0 ? (
-            <div className="chartEmpty">Sem transações neste mês</div>
-          ) : (
-            <ReceitasDespesasChart revenuesCents={receitasCents} expensesCents={despesasCents} />
-          )}
-        </div>
-
-        <div className="card">
-          <div className="sectionTitle">Despesas por Categoria</div>
-          {donutSegments.length === 0 ? (
-            <div className="chartEmpty">Sem despesas neste mês</div>
-          ) : (
-            <DespesasPorCategoriaDonutChart segments={donutSegments} />
-          )}
-        </div>
-      </div>
-
-      <div className="card" style={{ marginTop: 14 }}>
-        <div className="sectionTitle">Transações Recentes</div>
-        {recentTxs.length === 0 ? (
-          <div className="chartEmpty" style={{ height: 120 }}>
-            Nenhuma transação registrada ainda
-          </div>
-        ) : (
-          <div className="transactionsRecentList">
-            {recentTxs.map((tx) => {
-              const cat = data.categories.find((c) => c.id === tx.categoryId)
-              const categoryName = cat?.name ?? 'Categoria'
-              const sign = tx.type === 'RECEITA' ? '+' : '-'
-              return (
-                <div className="recentTxRow" key={tx.id}>
-                  <div className="recentTxLeft">
-                    <div className={`recentTxIcon ${tx.type === 'RECEITA' ? 'recentTxIconIn' : 'recentTxIconOut'}`}>
-                      <CategoryIcon name={categoryName} emoji={cat?.emoji} />
-                    </div>
-                    <div>
-                      <div className="recentTxTextTitle">{tx.type === 'RECEITA' ? 'ENTRADA' : 'SAÍDA'}</div>
-                      <div className="recentTxTextSub">
-                        {categoryName} • {formatBRDate(tx.occurredOn)}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className={tx.type === 'RECEITA' ? 'recentTxAmountIn' : 'recentTxAmountOut'}>
-                    {sign} {formatBRLFromCents(tx.amountCents)}
-                  </div>
+          <div className="heroStage">
+            <BalanceCurve transactions={view.transactions} days={days} throughDay={throughDay} />
+            <div className="heroCard liquid" ref={glassRef}>
+              <div className="track">
+                <div className="trackEnds">
+                  <strong className="sens">{formatBRLFromCents(hasBudget ? budgetSpent : expenses)}</strong>
+                  <strong className="sens">{formatBRLFromCents(hasBudget ? budgetTotal : income)}</strong>
                 </div>
-              )
-            })}
+                <div
+                  className="trackLine"
+                  role="img"
+                  aria-label={`${Math.round(used * 100)}% ${hasBudget ? 'do orçamento usado' : 'das entradas gastas'}`}
+                >
+                  <span className="trackFill" style={{ width: `${Math.min(100, used * 100)}%` }} />
+                  <span className="trackDot" style={{ left: `${Math.min(100, used * 100)}%` }} />
+                </div>
+                <div className="trackEnds trackCaption">
+                  <span>{hasBudget ? 'Gasto do orçamento' : 'Gasto'}</span>
+                  <span>{hasBudget ? 'Limite do mês' : 'Entrou'}</span>
+                </div>
+              </div>
+              <dl className="heroStats">
+                <div>
+                  <dt>Entrou</dt>
+                  <dd className="sens">{formatBRLFromCents(income)}</dd>
+                </div>
+                <div>
+                  <dt>Saiu</dt>
+                  <dd className="sens">{formatBRLFromCents(expenses)}</dd>
+                </div>
+                <div>
+                  <dt>{isCurrent ? 'Livre por dia' : 'Gasto por dia'}</dt>
+                  <dd className="sens">{formatBRLFromCents(isCurrent ? freePerDay : Math.round(expenses / days))}</dd>
+                </div>
+              </dl>
+            </div>
           </div>
-        )}
+        </div>
+      </section>
+
+      {error ? (
+        <div className="emptyState" role="alert">
+          {error}
+        </div>
+      ) : null}
+
+      <div className="dashGrid">
+        <section className="card">
+          <div className="sectionHead">
+            <h2 className="sectionTitle">Orçamento por categoria</h2>
+            {canEdit ? (
+              <button type="button" className="textBtn" onClick={() => setBudgetOpen(true)}>
+                {hasBudget ? 'Ajustar limites' : 'Definir limites'}
+              </button>
+            ) : null}
+          </div>
+          {expenseRows.length === 0 ? (
+            <p className="quietEmpty">{canEdit ? 'Defina um limite por categoria e acompanhe aqui quanto ainda dá para gastar.' : 'Nenhum gasto ou limite neste mês.'}</p>
+          ) : (
+            <ul className="lines">
+              {expenseRows.map(({ category, spent, limit }) => {
+                const over = limit > 0 && spent > limit
+                return (
+                  <li className="budgetLine" key={category.id}>
+                    <span className="lineIcon">
+                      <CategoryIcon name={category.name} emoji={category.emoji} />
+                    </span>
+                    <span className="lineText">
+                      <span className="lineTitle">{category.name}</span>
+                      <span className={`lineSub sens ${over ? 'lineOver' : ''}`}>
+                        {limit === 0
+                          ? 'Sem limite'
+                          : over
+                            ? `Passou ${formatBRLFromCents(spent - limit)} do limite`
+                            : `Restam ${formatBRLFromCents(limit - spent)}`}
+                      </span>
+                    </span>
+                    <span className="lineAmount sens">
+                      {formatBRLFromCents(spent)}
+                      {limit > 0 ? <small> de {formatBRLFromCents(limit)}</small> : null}
+                    </span>
+                    {limit > 0 ? (
+                      <span className="meter" aria-hidden="true">
+                        <span className={over ? 'meterOver' : ''} style={{ width: `${Math.min(100, (spent / limit) * 100)}%` }} />
+                      </span>
+                    ) : null}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </section>
+
+        <div className="dashSide">
+          <section className="card">
+            <div className="sectionHead">
+              <h2 className="sectionTitle">Últimas transações</h2>
+              <Link className="textBtn" to="/transacoes">
+                Ver todas
+              </Link>
+            </div>
+            {view.transactions.length === 0 ? (
+              <p className="quietEmpty">
+                Nada por aqui ainda. {canEdit ? <Link to="/transacoes?nova=1">Lançar a primeira transação</Link> : null}
+              </p>
+            ) : (
+              <ul className="lines">
+                {view.transactions.slice(0, 5).map((tx) => (
+                  <TransactionLine
+                    key={tx.id}
+                    tx={tx}
+                    category={data.categories.find((c) => c.id === tx.categoryId)}
+                    hint={friendlyDay(tx.occurredOn)}
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="card">
+            <div className="sectionHead">
+              <h2 className="sectionTitle">Metas</h2>
+              <Link className="textBtn" to="/objetivos">
+                {activeGoals.length ? 'Ver metas' : 'Criar meta'}
+              </Link>
+            </div>
+            {activeGoals.length === 0 ? (
+              <p className="quietEmpty">Guarde para algo com nome e prazo.</p>
+            ) : (
+              <ul className="lines">
+                {activeGoals.slice(0, 3).map((goal) => {
+                  const progress = Math.min(100, Math.floor((goal.currentCents / goal.targetCents) * 100))
+                  return (
+                    <li className="budgetLine goalLine" key={goal.id}>
+                      <span className="lineText">
+                        <span className="lineTitle">{goal.name}</span>
+                        <span className="lineSub sens">
+                          {formatBRLFromCents(goal.currentCents)} de {formatBRLFromCents(goal.targetCents)}
+                        </span>
+                      </span>
+                      <span className="lineAmount">{progress}%</span>
+                      <span className="meter" aria-hidden="true">
+                        <span style={{ width: `${progress}%` }} />
+                      </span>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </section>
+        </div>
       </div>
+
+      {budgetOpen ? <BudgetModal month={month} data={data} onClose={() => setBudgetOpen(false)} onSaved={setMessage} /> : null}
+      {message ? <Snackbar tone="success" message={message} onClose={() => setMessage(null)} /> : null}
     </>
   )
 }
-
