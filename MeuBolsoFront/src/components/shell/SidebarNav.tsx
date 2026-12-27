@@ -43,10 +43,10 @@ export default function SidebarNav({
               <span className="sidebarLabel">{closeDrawer ? 'Fechar' : 'Menu'}</span>
             </button>
           </li>
-          <NavItem to="/" end label="Dashboard" icon={<IconDashboard />} />
+          <NavItem to="/" end label="Início" icon={<IconDashboard />} />
           <NavItem to="/transacoes" label="Transações" icon={<IconTx />} />
           <NavItem to="/categorias" label="Categorias" icon={<IconCategories />} />
-          <NavItem to="/objetivos" label="Objetivos" icon={<IconGoals />} />
+          <NavItem to="/objetivos" label="Metas" icon={<IconGoals />} />
           <NavItem to="/graficos" label="Gráficos" icon={<IconCharts />} />
         </ul>
       </nav>

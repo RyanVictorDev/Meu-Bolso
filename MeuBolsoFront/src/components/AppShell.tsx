@@ -1,6 +1,7 @@
 import type { CSSProperties, PropsWithChildren } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
+import BottomNav from './shell/BottomNav'
 import EnvironmentSwitcher from './shell/EnvironmentSwitcher'
 import HamburgerIcon from './shell/HamburgerIcon'
 import SidebarBrand from './shell/SidebarBrand'
@@ -132,10 +133,10 @@ export default function AppShell({ children }: AppShellProps) {
             <button
               type="button"
               className="collapseBtn"
-              aria-label="Colapsar sidebar"
+              aria-label="Recolher menu"
               onClick={() => setCollapsed(true)}
             >
-              <HamburgerIcon open />
+              <HamburgerIcon open={false} />
             </button>
           ) : null}
           <EnvironmentSwitcher />
@@ -158,6 +159,7 @@ export default function AppShell({ children }: AppShellProps) {
           </div>
         </div>
       </main>
+      {narrow && !drawerOpen ? <BottomNav /> : null}
     </div>
   )
 }

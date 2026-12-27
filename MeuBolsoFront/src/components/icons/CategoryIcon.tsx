@@ -28,24 +28,18 @@ export default function CategoryIcon({ name, emoji }: { name: string; emoji?: st
 
   if (key.includes('aliment')) {
     return (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M7 3V12" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-        <path d="M7 12V21" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-        <path d="M11 3V17C11 19.2 12.8 21 15 21H15" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-        <path d="M17 3V12" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" opacity="0.9" />
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M5 3v5a3 3 0 0 0 6 0V3M8 3v18" />
+        <path d="M18 21V3c-2.5 1.2-4 4-4 7.5V14h4" />
       </svg>
     )
   }
 
   if (key.includes('transporte')) {
     return (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M3 14L5 7H19L21 14" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-        <path d="M7 18C7 19.1 6.1 20 5 20C3.9 20 3 19.1 3 18C3 16.9 3.9 16 5 16C6.1 16 7 16.9 7 18Z" fill="currentColor" opacity="0.15" />
-        <path d="M19 18C19 19.1 18.1 20 17 20C15.9 20 15 19.1 15 18C15 16.9 15.9 16 17 16C18.1 16 19 16.9 19 18Z" fill="currentColor" opacity="0.15" />
-        <path d="M5 18H7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-        <path d="M15 18H19" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-        <path d="M7 14V11H17V14" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M4 16v-3.5l2-5.2A2 2 0 0 1 7.9 6h8.200a2 2 0 0 1 1.9 1.300l2 5.200V16a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1Z" />
+        <path d="M4.5 12h15M6.5 17v2M17.5 17v2M8 14.500h.01M16 14.500h.01" />
       </svg>
     )
   }
@@ -67,9 +61,9 @@ export default function CategoryIcon({ name, emoji }: { name: string; emoji?: st
 
   if (key.includes('lazer')) {
     return (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M7 7H17L19 9V16L17 18H7L5 16V9L7 7Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-        <path d="M9 12L11 14L15 10" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M4 8a1.5 1.5 0 0 1 1.5-1.500h13A1.5 1.5 0 0 1 20 8v2a2 2 0 0 0 0 4v2a1.5 1.5 0 0 1-1.5 1.500h-13A1.5 1.5 0 0 1 4 16v-2a2 2 0 0 0 0-4Z" />
+        <path d="M14 7v2M14 11v2M14 15v2" />
       </svg>
     )
   }
@@ -101,19 +95,19 @@ export default function CategoryIcon({ name, emoji }: { name: string; emoji?: st
 
   if (key.includes('salár') || key.includes('salario')) {
     return (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M12 1V23" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" opacity="0.45" />
-        <path d="M8 7H16C16 10 8 10 8 13C8 16 16 16 16 19H8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="2.5" y="6" width="19" height="12" rx="2.5" />
+        <circle cx="12" cy="12" r="2.6" />
+        <path d="M6 12h.01M18 12h.01" />
       </svg>
     )
   }
 
   if (key.includes('freelance')) {
     return (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M9 11C9 9.2 10.2 8 12 8C13.8 8 15 9.2 15 11C15 12.8 13.8 14 12 14C10.2 14 9 12.8 9 11Z" stroke="currentColor" strokeWidth="1.8" />
-        <path d="M6 20C6.5 16.5 9 15 12 15C15 15 17.5 16.5 18 20" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-        <path d="M4 6H8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" opacity="0.7" />
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="4" y="5" width="16" height="11" rx="2" />
+        <path d="M2 19.500h20" />
       </svg>
     )
   }

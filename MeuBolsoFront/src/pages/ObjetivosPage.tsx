@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
 import {
   formatBRLFromCents,
   formatBRDate,
@@ -7,6 +8,7 @@ import {
   isValidISODate,
   MAX_AMOUNT_CENTS,
   parseAmountToCents,
+  todayISO,
 } from '../domain/finance'
 import type { Goal } from '../domain/finance'
 import { useEnvironment } from '../services/useEnvironment'
@@ -29,12 +31,6 @@ const GOAL_NAME_MAX_LENGTH = 120
 const GOAL_DESCRIPTION_MAX_LENGTH = 280
 const GOAL_CONTRIBUTION_NOTE_MAX_LENGTH = 180
 
-function todayISO() {
-  const d = new Date()
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
-
 export default function ObjetivosPage() {
   const { loading, data, addGoal, updateGoal, deleteGoal, addGoalContribution } = useFinance()
   const { canEdit } = useEnvironment()
@@ -52,6 +48,7 @@ export default function ObjetivosPage() {
   const [deleteCandidateId, setDeleteCandidateId] = useState<string | null>(null)
   const [deleteLoading, setDeleteLoading] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [snackbar, setSnackbar] = useState<{ tone: SnackbarTone; message: string } | null>(null)
 
@@ -85,7 +82,18 @@ export default function ObjetivosPage() {
     setGoalModal(true)
   }
 
-  const submitGoal = async () => {
+  const openContribution = (goal: Goal) => {
+    setContributionAmount('')
+    setContributionNote('')
+    setContributionDate(goal.dueOn && goal.dueOn < today ? goal.dueOn : today)
+    setError(null)
+    setContributionGoal(goal)
+  }
+
+  const submitGoal = async (event: FormEvent) => {
+    event.preventDefault()
+    if (saving) return
+    setSaving(true)
     setError(null)
     try {
       const targetCents = parseAmountToCents(target)
@@ -117,12 +125,15 @@ export default function ObjetivosPage() {
       const loc = getStoredLocale()
       const message = e instanceof Error ? localizeThrownErrorMessage(e.message, loc) : translate('ERR_SAVE_GOAL', loc)
       setError(message)
-      showSnackbar('error', message)
+    } finally {
+      setSaving(false)
     }
   }
 
-  const submitContribution = async () => {
-    if (!contributionGoal) return
+  const submitContribution = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!contributionGoal || saving) return
+    setSaving(true)
     setError(null)
     try {
       const amountCents = parseAmountToCents(contributionAmount)
@@ -151,7 +162,8 @@ export default function ObjetivosPage() {
       const loc = getStoredLocale()
       const message = e instanceof Error ? localizeThrownErrorMessage(e.message, loc) : translate('ERR_CONTRIBUTION', loc)
       setError(message)
-      showSnackbar('error', message)
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -175,7 +187,7 @@ export default function ObjetivosPage() {
   if (loading || !data) {
     return (
       <>
-        <h1 className="pageTitle">Objetivos e Investimentos</h1>
+        <h1 className="pageTitle">Metas</h1>
         <div className="card">
           <PageLoader />
         </div>
@@ -185,13 +197,13 @@ export default function ObjetivosPage() {
 
   return (
     <>
-      <div className="pageHeaderRow">
+      <div className="pageHeaderRow pageHeaderInline">
         <div>
-          <h1 className="pageTitle">Objetivos e Investimentos</h1>
+          <h1 className="pageTitle">Metas</h1>
           <div className="pageSubtitle">Crie metas e registre aportes para acompanhar seu progresso.</div>
         </div>
         <Button onClick={() => openGoalForm()} disabled={!canEdit}>
-          Nova Meta
+          Nova meta
         </Button>
       </div>
 
@@ -200,13 +212,15 @@ export default function ObjetivosPage() {
       ) : (
         <div className="goalsGrid">
           {goals.map((goal) => {
-            const progress = Math.min(100, Math.round((goal.currentCents / goal.targetCents) * 100))
+            const progress = Math.min(100, Math.floor((goal.currentCents / goal.targetCents) * 100))
             return (
               <div className="card goalCard" key={goal.id}>
                 <div className="cardHeader">
                   <div>
                     <div className="sectionTitle">{goal.name}</div>
-                    <div className="muted">{goal.description || 'Sem descrição'}</div>
+                    <div className="muted">
+                      {goal.description || (goal.dueOn ? `Até ${formatBRDate(goal.dueOn)}` : 'Sem prazo')}
+                    </div>
                   </div>
                   <div className="environmentRolePill">{progress}%</div>
                 </div>
@@ -214,12 +228,12 @@ export default function ObjetivosPage() {
                   <span style={{ width: `${progress}%` }} />
                 </div>
                 <div className="goalAmounts">
-                  <strong>{formatBRLFromCents(goal.currentCents)}</strong>
-                  <span>de {formatBRLFromCents(goal.targetCents)}</span>
+                  <strong className="sens">{formatBRLFromCents(goal.currentCents)}</strong>
+                  <span className="sens">de {formatBRLFromCents(goal.targetCents)}</span>
                 </div>
-                {goal.dueOn ? <div className="rowHint">Prazo: {formatBRDate(goal.dueOn)}</div> : null}
+                {goal.dueOn && goal.description ? <div className="rowHint">Prazo: {formatBRDate(goal.dueOn)}</div> : null}
                 <div className="goalActions">
-                  <Button variant="secondary" onClick={() => setContributionGoal(goal)} disabled={!canEdit}>
+                  <Button variant="secondary" onClick={() => openContribution(goal)} disabled={!canEdit}>
                     Adicionar aporte
                   </Button>
                   {canEdit ? (
@@ -241,7 +255,7 @@ export default function ObjetivosPage() {
                     {goal.contributions.slice(0, 3).map((contribution) => (
                       <div className="goalContributionRow" key={contribution.id}>
                         <span>{formatBRDate(contribution.contributedOn)}</span>
-                        <strong>{formatBRLFromCents(contribution.amountCents)}</strong>
+                        <strong className="sens">{formatBRLFromCents(contribution.amountCents)}</strong>
                       </div>
                     ))}
                   </div>
@@ -254,99 +268,110 @@ export default function ObjetivosPage() {
 
       {goalModal ? (
         <Modal
-          title={editingGoal ? 'Editar Meta' : 'Nova Meta'}
+          title={editingGoal ? 'Editar meta' : 'Nova meta'}
           onClose={() => {
             setGoalModal(false)
             resetGoalForm()
           }}
         >
-          <div className="fieldGrid">
-            <div className="field">
-              <div className="label">Nome</div>
-              <Input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Ex: Reserva de emergência"
-                required
-                maxLength={GOAL_NAME_MAX_LENGTH}
-              />
+          <form onSubmit={(e) => void submitGoal(e)}>
+            <div className="fieldGrid">
+              <div className="field">
+                <div className="label">Nome</div>
+                <Input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Ex: Reserva de emergência"
+                  required
+                  maxLength={GOAL_NAME_MAX_LENGTH}
+                />
+              </div>
+              <div className="field">
+                <div className="label">Valor alvo (R$)</div>
+                <Input
+                  value={target}
+                  onChange={(e) => setTarget(formatCurrencyInput(e.target.value))}
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  required
+                />
+              </div>
             </div>
-            <div className="field">
-              <div className="label">Valor alvo (R$)</div>
-              <Input
-                value={target}
-                onChange={(e) => setTarget(formatCurrencyInput(e.target.value))}
-                inputMode="decimal"
-                placeholder="0,00"
-                required
-              />
+            <div style={{ height: 12 }} />
+            <div className="fieldGrid">
+              <div className="field">
+                <div className="label">Prazo</div>
+                <DateInput value={dueOn} onChange={setDueOn} min={today} required />
+              </div>
+              <div className="field">
+                <div className="label">Descrição</div>
+                <Input
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Objetivo da meta"
+                  maxLength={GOAL_DESCRIPTION_MAX_LENGTH}
+                />
+              </div>
             </div>
-          </div>
-          <div style={{ height: 12 }} />
-          <div className="fieldGrid">
-            <div className="field">
-              <div className="label">Prazo</div>
-              <DateInput value={dueOn} onChange={setDueOn} min={today} required />
+            {error ? <div className="emptyState environmentError">{error}</div> : null}
+            <div className="detailsActions" style={{ marginTop: 14 }}>
+              <button
+                type="button"
+                className="smallBtn"
+                onClick={() => {
+                  setGoalModal(false)
+                  resetGoalForm()
+                }}
+              >
+                Cancelar
+              </button>
+              <button type="submit" className="btn" disabled={saving}>
+                {saving ? 'Salvando…' : 'Salvar meta'}
+              </button>
             </div>
-            <div className="field">
-              <div className="label">Descrição</div>
-              <Input
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Objetivo da meta"
-                maxLength={GOAL_DESCRIPTION_MAX_LENGTH}
-              />
-            </div>
-          </div>
-          {error ? <div className="emptyState environmentError">{error}</div> : null}
-          <div className="detailsActions" style={{ marginTop: 14 }}>
-            <button type="button" className="smallBtn" onClick={() => setGoalModal(false)}>
-              Cancelar
-            </button>
-            <button type="button" className="btn" onClick={() => void submitGoal()}>
-              Salvar
-            </button>
-          </div>
+          </form>
         </Modal>
       ) : null}
 
       {contributionGoal ? (
-        <Modal title="Adicionar Aporte" onClose={() => setContributionGoal(null)}>
-          <div className="fieldGrid">
+        <Modal title={`Aporte em ${contributionGoal.name}`} onClose={() => setContributionGoal(null)}>
+          <form onSubmit={(e) => void submitContribution(e)}>
+            <div className="fieldGrid">
+              <div className="field">
+                <div className="label">Valor (R$)</div>
+                <Input
+                  value={contributionAmount}
+                  onChange={(e) => setContributionAmount(formatCurrencyInput(e.target.value))}
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  required
+                />
+              </div>
+              <div className="field">
+                <div className="label">Data</div>
+                <DateInput value={contributionDate} onChange={setContributionDate} max={contributionMaxDate} required />
+              </div>
+            </div>
+            <div style={{ height: 12 }} />
             <div className="field">
-              <div className="label">Valor (R$)</div>
+              <div className="label">Observação</div>
               <Input
-                value={contributionAmount}
-                onChange={(e) => setContributionAmount(formatCurrencyInput(e.target.value))}
-                inputMode="decimal"
-                placeholder="0,00"
-                required
+                value={contributionNote}
+                onChange={(e) => setContributionNote(e.target.value)}
+                placeholder="Opcional"
+                maxLength={GOAL_CONTRIBUTION_NOTE_MAX_LENGTH}
               />
             </div>
-            <div className="field">
-              <div className="label">Data</div>
-              <DateInput value={contributionDate} onChange={setContributionDate} max={contributionMaxDate} required />
+            {error ? <div className="emptyState environmentError">{error}</div> : null}
+            <div className="detailsActions" style={{ marginTop: 14 }}>
+              <button type="button" className="smallBtn" onClick={() => setContributionGoal(null)}>
+                Cancelar
+              </button>
+              <button type="submit" className="btn" disabled={saving}>
+                {saving ? 'Salvando…' : 'Salvar aporte'}
+              </button>
             </div>
-          </div>
-          <div style={{ height: 12 }} />
-          <div className="field">
-            <div className="label">Observação</div>
-            <Input
-              value={contributionNote}
-              onChange={(e) => setContributionNote(e.target.value)}
-              placeholder="Opcional"
-              maxLength={GOAL_CONTRIBUTION_NOTE_MAX_LENGTH}
-            />
-          </div>
-          {error ? <div className="emptyState environmentError">{error}</div> : null}
-          <div className="detailsActions" style={{ marginTop: 14 }}>
-            <button type="button" className="smallBtn" onClick={() => setContributionGoal(null)}>
-              Cancelar
-            </button>
-            <button type="button" className="btn" onClick={() => void submitContribution()}>
-              Salvar aporte
-            </button>
-          </div>
+          </form>
         </Modal>
       ) : null}
 

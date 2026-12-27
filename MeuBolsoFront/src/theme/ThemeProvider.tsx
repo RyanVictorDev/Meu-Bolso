@@ -17,13 +17,26 @@ function normalizeHex(v: string): string | null {
   return null
 }
 
+/** Texto escuro ou claro sobre a cor de destaque, conforme a luminância dela. */
+function contrastOn(hex: string): string {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.2 ? '#06150c' : '#ffffff'
+}
+
+function systemMode(): ThemeMode {
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+}
+
 function readStored(): Stored {
   if (typeof window === 'undefined') {
     return { mode: 'light', accent: DEFAULT_ACCENT }
   }
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return { mode: 'light', accent: DEFAULT_ACCENT }
+    if (!raw) return { mode: systemMode(), accent: DEFAULT_ACCENT }
     const parsed = JSON.parse(raw) as Partial<Stored>
     const mode = isThemeMode(parsed.mode) ? parsed.mode : 'light'
     const accent = normalizeHex(typeof parsed.accent === 'string' ? parsed.accent : '') ?? DEFAULT_ACCENT
@@ -43,6 +56,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/immutability -- sincronização intencional do tema no DOM
     root.dataset.theme = mode
     root.style.setProperty('--accent', accent)
+    root.style.setProperty('--accent-contrast', contrastOn(accent))
   }
 
   useEffect(() => {

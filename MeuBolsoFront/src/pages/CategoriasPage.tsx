@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
 import type { Category, TransactionType } from '../domain/finance'
 import { useFinance } from '../services/useFinance'
 import { useEnvironment } from '../services/useEnvironment'
@@ -45,31 +46,24 @@ function CategoryRows({
   onEdit: (c: Category) => void
   onDelete: (c: Category) => void
 }) {
-  const iconClass = variant === 'despesa' ? 'recentTxIconOut' : 'recentTxIconIn'
-  const hint = variant === 'despesa' ? 'Categoria de despesa' : 'Categoria de receita'
   return (
     <>
       {categories.map((c) => (
-        <div className="row" key={c.id}>
-          <div className="rowLabel">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div className={`recentTxIcon ${iconClass}`} aria-hidden="true">
-                <CategoryIcon name={c.name} emoji={c.emoji} />
-              </div>
-              <div>
-                <div className="rowName">{c.name}</div>
-                <div className="rowHint">{hint}</div>
-              </div>
-            </div>
+        <div className="line" key={c.id}>
+          <div className="lineMain">
+            <span className={`lineIcon ${variant === 'receita' ? 'lineIconIn' : ''}`}>
+              <CategoryIcon name={c.name} emoji={c.emoji} />
+            </span>
+            <span className="lineText">
+              <span className="lineTitle">{c.name}</span>
+            </span>
           </div>
           {canEdit ? (
-            <div className="rowActions">
-              <ActionIconButton action="edit" onClick={() => onEdit(c)} aria-label="Editar categoria" />
-              <ActionIconButton action="delete" onClick={() => onDelete(c)} aria-label="Excluir categoria" />
+            <div className="lineActions lineActionsAlways">
+              <ActionIconButton action="edit" onClick={() => onEdit(c)} aria-label={`Editar ${c.name}`} />
+              <ActionIconButton action="delete" onClick={() => onDelete(c)} aria-label={`Excluir ${c.name}`} />
             </div>
-          ) : (
-            <div className="rowActions" aria-hidden />
-          )}
+          ) : null}
         </div>
       ))}
     </>
@@ -86,9 +80,10 @@ export default function CategoriasPage() {
   const [name, setName] = useState('')
   const [type, setType] = useState<TransactionType>('DESPESA')
   const [emoji, setEmoji] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [mobileDespesasOpen, setMobileDespesasOpen] = useState(false)
-  const [mobileReceitasOpen, setMobileReceitasOpen] = useState(false)
+  const [mobileDespesasOpen, setMobileDespesasOpen] = useState(true)
+  const [mobileReceitasOpen, setMobileReceitasOpen] = useState(true)
   const [deleteCandidateId, setDeleteCandidateId] = useState<string | null>(null)
   const [deleteLoading, setDeleteLoading] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
@@ -135,7 +130,10 @@ export default function CategoriasPage() {
     setType('DESPESA')
   }
 
-  const submitModal = async () => {
+  const submitModal = async (event: FormEvent) => {
+    event.preventDefault()
+    if (saving) return
+    setSaving(true)
     setError(null)
     try {
       const trimmed = name.trim()
@@ -152,6 +150,8 @@ export default function CategoriasPage() {
     } catch (e) {
       const loc = getStoredLocale()
       setError(e instanceof Error ? localizeThrownErrorMessage(e.message, loc) : translate('ERR_SAVE_CATEGORY', loc))
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -182,7 +182,7 @@ export default function CategoriasPage() {
   if (loading || !data) {
     return (
       <>
-        <h1 className="pageTitle">Organize suas receitas e despesas</h1>
+        <h1 className="pageTitle">Categorias</h1>
         <div className="card">
           <PageLoader />
         </div>
@@ -213,12 +213,7 @@ export default function CategoriasPage() {
           </span>
         </button>
         {mobileDespesasOpen ? (
-          <div
-            id="cat-list-despesas"
-            className="list categoryCollapsibleBody"
-            role="region"
-            aria-labelledby="cat-head-despesas"
-          >
+          <div id="cat-list-despesas" className="lines categoryCollapsibleBody" role="region" aria-labelledby="cat-head-despesas">
             <CategoryRows categories={despesas} variant="despesa" canEdit={canEdit} {...rowHandlers} />
           </div>
         ) : null}
@@ -226,7 +221,7 @@ export default function CategoriasPage() {
     ) : (
       <div className="card">
         <div className="sectionTitle">Despesas</div>
-        <div className="list">
+        <div className="lines">
           <CategoryRows categories={despesas} variant="despesa" canEdit={canEdit} {...rowHandlers} />
         </div>
       </div>
@@ -255,12 +250,7 @@ export default function CategoriasPage() {
           </span>
         </button>
         {mobileReceitasOpen ? (
-          <div
-            id="cat-list-receitas"
-            className="list categoryCollapsibleBody"
-            role="region"
-            aria-labelledby="cat-head-receitas"
-          >
+          <div id="cat-list-receitas" className="lines categoryCollapsibleBody" role="region" aria-labelledby="cat-head-receitas">
             <CategoryRows categories={receitas} variant="receita" canEdit={canEdit} {...rowHandlers} />
           </div>
         ) : null}
@@ -268,7 +258,7 @@ export default function CategoriasPage() {
     ) : (
       <div className="card">
         <div className="sectionTitle">Receitas</div>
-        <div className="list">
+        <div className="lines">
           <CategoryRows categories={receitas} variant="receita" canEdit={canEdit} {...rowHandlers} />
         </div>
       </div>
@@ -276,14 +266,15 @@ export default function CategoriasPage() {
 
   return (
     <>
-      <h1 className="pageTitle">Organize suas receitas e despesas</h1>
-
-      <div className="toolbar">
-        <div className="muted" style={{ fontSize: 14 }}>
-          {despesas.length + receitas.length} categorias cadastradas
+      <div className="pageHeaderRow pageHeaderInline">
+        <div>
+          <h1 className="pageTitle">Categorias</h1>
+          <div className="pageSubtitle">
+            {despesas.length} de despesa · {receitas.length} de receita
+          </div>
         </div>
         <Button onClick={() => openCreateModal()} disabled={!canEdit}>
-          Nova Categoria
+          Nova categoria
         </Button>
       </div>
 
@@ -301,49 +292,59 @@ export default function CategoriasPage() {
 
       {modalOpen ? (
         <Modal
-          title={editingCategoryId ? 'Editar categoria' : 'Nova Categoria'}
+          title={editingCategoryId ? 'Editar categoria' : 'Nova categoria'}
           onClose={closeModal}
           footer={
             <>
               <button type="button" className="smallBtn" onClick={closeModal}>
                 Cancelar
               </button>
-              <button type="button" className="btn" onClick={() => void submitModal()} disabled={!canEdit}>
-                Salvar
+              <button type="submit" form="category-form" className="btn" disabled={!canEdit || saving}>
+                {saving ? 'Salvando…' : 'Salvar categoria'}
               </button>
             </>
           }
         >
-          <div className="fieldGrid">
-            <div className="field">
-              <div className="label">Tipo</div>
-              <Select
-                value={type}
-                disabled={Boolean(editingCategoryId)}
-                onChange={(e) => setType(e.target.value as TransactionType)}
-              >
-                <option value="DESPESA">Despesas</option>
-                <option value="RECEITA">Receitas</option>
-              </Select>
+          <form id="category-form" onSubmit={(e) => void submitModal(e)}>
+            <div className="fieldGrid">
+              <div className="field">
+                <div className="label">Tipo</div>
+                <Select
+                  value={type}
+                  disabled={Boolean(editingCategoryId)}
+                  onChange={(e) => setType(e.target.value as TransactionType)}
+                >
+                  <option value="DESPESA">Despesas</option>
+                  <option value="RECEITA">Receitas</option>
+                </Select>
+              </div>
+              <div className="field">
+                <div className="label">Nome</div>
+                <Input
+                  placeholder="Ex: Educação"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                  minLength={2}
+                  maxLength={CATEGORY_NAME_MAX_LENGTH}
+                />
+              </div>
+              <div className="field" style={{ gridColumn: '1 / -1' }}>
+                <div className="label">Ícone (emoji)</div>
+                <EmojiPickerField
+                  value={emoji}
+                  onChange={setEmoji}
+                  id={editingCategoryId ? 'category-emoji-edit' : 'category-emoji-create'}
+                />
+              </div>
             </div>
-            <div className="field">
-              <div className="label">Nome</div>
-              <Input
-                placeholder="Ex: Educação"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required
-                minLength={2}
-                maxLength={CATEGORY_NAME_MAX_LENGTH}
-              />
-            </div>
-            <div className="field" style={{ gridColumn: '1 / -1' }}>
-              <div className="label">Ícone (emoji)</div>
-              <EmojiPickerField value={emoji} onChange={setEmoji} id={editingCategoryId ? 'category-emoji-edit' : 'category-emoji-create'} />
-            </div>
-          </div>
 
-          {error ? <div style={{ marginTop: 12 }} className="emptyState">{error}</div> : null}
+            {error ? (
+              <div style={{ marginTop: 12 }} className="emptyState">
+                {error}
+              </div>
+            ) : null}
+          </form>
         </Modal>
       ) : null}
 
