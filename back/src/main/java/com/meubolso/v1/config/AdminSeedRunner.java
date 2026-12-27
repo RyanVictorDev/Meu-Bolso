@@ -33,7 +33,7 @@ public class AdminSeedRunner implements CommandLineRunner {
         Clock clock,
         @Value("${app.seed.admin.name:Administrador}") String adminName,
         @Value("${app.seed.admin.email:admin@gggg.com}") String adminEmail,
-        @Value("${app.seed.admin.password:admin@gggg.com}") String adminPassword
+        @Value("${app.seed.admin.password:}") String adminPassword
     ) {
         this.userAccountRepository = userAccountRepository;
         this.environmentMemberRepository = environmentMemberRepository;
@@ -54,6 +54,10 @@ public class AdminSeedRunner implements CommandLineRunner {
                 environmentService.createDefaultForUser(existing);
             }
             return;
+        }
+
+        if (adminPassword.isBlank()) {
+            throw new IllegalStateException("Defina APP_SEED_ADMIN_PASSWORD para criar o administrador inicial");
         }
 
         UserAccount admin = UserAccount
