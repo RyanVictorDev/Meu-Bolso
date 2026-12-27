@@ -2,7 +2,9 @@ package com.meubolso.v1.config;
 
 import com.meubolso.v1.auth.JwtAuthenticationFilter;
 import java.time.Clock;
+import java.time.ZoneId;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -45,8 +47,9 @@ public class SecurityConfig {
     }
 
     @Bean
-    public Clock clock() {
-        return Clock.systemUTC();
+    public Clock clock(@Value("${app.timezone:America/Sao_Paulo}") String timezone) {
+        // Define o "hoje" e o "mês atual" das regras; os instantes gravados não mudam.
+        return Clock.system(ZoneId.of(timezone));
     }
 
     @Bean
