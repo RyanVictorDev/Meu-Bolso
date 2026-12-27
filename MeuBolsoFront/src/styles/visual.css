@@ -239,7 +239,7 @@ form .environmentError { margin-top: 14px; }
 @media (max-width: 900px) {
   .dashGrid, .gridTrend { grid-template-columns: minmax(0, 1fr); }
   .content { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
-  .snackbar { bottom: calc(96px + env(safe-area-inset-bottom)) !important; }
+  .snackbar { top: auto; bottom: calc(96px + env(safe-area-inset-bottom)); }
 }
 @media (max-width: 640px) {
   .hideOnPhone { display: none; }
@@ -264,3 +264,5 @@ form .environmentError { margin-top: 14px; }
 }
 .input:focus-visible, .dateTextInput:focus-visible, .amountField input:focus-visible { outline: none; }
 .environmentError { border: 0; background: var(--danger-bg); color: var(--expense); font-size: 14px; font-weight: 500; }
+/* O aviso nunca bloqueia o que está embaixo. */
+.snackbar { pointer-events: none; }
